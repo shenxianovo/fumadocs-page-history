@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { realpathSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 
 export interface ContentLocation {
   /** Local directory containing the documents being compiled. */
@@ -44,11 +44,18 @@ export function mapContentPath(
   return normalizeRepositoryPath(path.posix.join(prefix, relative.split(diskPath.sep).join('/')));
 }
 
-export function resolveContentPath(file: string, root: string, content?: ContentLocation): string {
-  const canonicalFile = path.join(realpathSync(path.dirname(file)), path.basename(file));
+export async function resolveContentPath(
+  file: string,
+  root: string,
+  content?: ContentLocation,
+): Promise<string> {
+  const [parent, directory] = await Promise.all([
+    realpath(path.dirname(file)),
+    content ? realpath(path.resolve(content.directory)) : root,
+  ]);
   return mapContentPath(
-    canonicalFile,
-    content ? realpathSync(path.resolve(content.directory)) : root,
+    path.join(parent, path.basename(file)),
+    directory,
     content?.pathInRepository,
   );
 }

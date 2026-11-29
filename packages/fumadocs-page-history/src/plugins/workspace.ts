@@ -23,7 +23,7 @@ export function createWorkspaceWrapper(options: GitChangelogOptions) {
         directory: options.repository.directory ?? path.dirname(absolute),
       },
     });
-    const gitPath = resolveContentPath(absolute, await reader.getRoot(), options.content);
+    const gitPath = await resolveContentPath(absolute, await reader.getRoot(), options.content);
     const source = await readFile(absolute, 'utf8');
     const serialized = JSON.stringify(tree);
     let provider = '_FumadocsInlineChanges';

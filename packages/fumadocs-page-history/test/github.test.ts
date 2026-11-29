@@ -1,8 +1,10 @@
-import { mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createGitHubResolver } from '../src/git/github';
+
+vi.mock('node:fs/promises', { spy: true });
 
 const repositoryUrl = 'https://github.com/example/docs';
 const sha = 'a'.repeat(40);
@@ -237,4 +239,19 @@ it('serializes different authors and isolates cached results between repositorie
   );
   await another(sha, email);
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('leaves no cleanup work after publishing a cache entry', async () => {
+  vi.mocked(rm).mockClear();
+  request.mockResolvedValue(response());
+  await resolver()(sha, email);
+  expect(rm).not.toHaveBeenCalled();
+});
+
+it('cleans up the temporary file when publishing a cache entry fails', async () => {
+  vi.mocked(rename).mockRejectedValueOnce(new Error('cannot publish'));
+  request.mockResolvedValue(response());
+  expect(await resolver()(sha, email)).toBe('octocat');
+  const [namespace] = await readdir(directory);
+  expect(await readdir(path.join(directory, namespace))).toEqual([]);
 });

@@ -715,3 +715,37 @@ it('looks up only the returned history and shares lookups between concurrent pag
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(String(fetcher.mock.calls[0]?.[0])).toContain(sha);
 });
+
+it('limits by author date across an empty current path and keeps callbacks for omitted commits', async () => {
+  const r = repository();
+  r.write('old.md');
+  const first = r.commit('First');
+  r.git('tag', 'z-first');
+  r.write('old.md', 'Later commit, earlier author date');
+  r.commit('Second');
+  r.git(
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '--amend',
+    '--no-edit',
+    '--date=2020-01-01T00:00:00Z',
+  );
+  r.git('tag', 'a-second');
+  const options = {
+    repository: { directory: r.cwd, url: repositoryUrl },
+    getHistoryPaths: () => ['old.md'],
+    maxGitLogCount: 1,
+  };
+  expect((await readPageHistory('untracked.mdx', options)).map((c) => c.sha)).toEqual([first]);
+  const link = vi.fn((commit) => commit.url);
+  const release = vi.fn((name: string) => name);
+  const result = await readPageHistory('untracked.mdx', {
+    ...options,
+    getCommitURL: link,
+    getReleaseTagURL: release,
+  });
+  expect(result.map((c) => c.sha)).toEqual([first]);
+  expect(link).toHaveBeenCalledTimes(2);
+  expect(release.mock.calls.map(([name]) => name)).toEqual(['a-second', 'z-first']);
+});

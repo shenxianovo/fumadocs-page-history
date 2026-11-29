@@ -35,21 +35,39 @@ export interface HistoryOptions {
 
 const normalize = (value: string) => value.trim().toLocaleLowerCase('en-US');
 
-function findMappedAuthor(name: string, email: string, mappings: readonly AuthorMapping[]) {
-  for (const mapping of mappings) {
-    if (!mapping.githubUsername?.trim() || (!mapping.gitName?.trim() && !mapping.gitEmail?.trim()))
+function validMapping(author: AuthorMapping) {
+  return !!(author.githubUsername?.trim() && (author.gitName?.trim() || author.gitEmail?.trim()));
+}
+
+function prepareMappings(mappings: readonly AuthorMapping[]) {
+  return mappings.map((author) => {
+    if (!validMapping(author))
       throw new Error(
         'Each author mapping needs githubUsername and at least one of gitName or gitEmail.',
       );
+    return {
+      author,
+      name: author.gitName === undefined ? undefined : normalize(author.gitName),
+      email: author.gitEmail === undefined ? undefined : normalize(author.gitEmail),
+    };
+  });
+}
+
+function findMappedAuthor(
+  name: string,
+  email: string,
+  mappings: ReturnType<typeof prepareMappings>,
+) {
+  if (!mappings.length) return;
+  const normalizedName = normalize(name);
+  const normalizedEmail = normalize(email);
+  let nameMatch: AuthorMapping | undefined;
+  for (const entry of mappings) {
+    if (entry.name !== undefined && entry.name !== normalizedName) continue;
+    if (entry.email === normalizedEmail) return entry.author;
+    if (entry.email === undefined) nameMatch ??= entry.author;
   }
-  const matches = (mapping: AuthorMapping) =>
-    (mapping.gitName === undefined || normalize(mapping.gitName) === normalize(name)) &&
-    (mapping.gitEmail === undefined || normalize(mapping.gitEmail) === normalize(email));
-  // Email-qualified mappings take precedence over name-only mappings.
-  return (
-    mappings.find((mapping) => mapping.gitEmail !== undefined && matches(mapping)) ??
-    mappings.find(matches)
-  );
+  return nameMatch;
 }
 
 export function mapAuthor(
@@ -57,7 +75,10 @@ export function mapAuthor(
   email: string,
   authorMappings: readonly AuthorMapping[] = [],
 ): HistoryAuthor {
-  const author = findMappedAuthor(name, email, authorMappings);
+  return publicAuthor(name, email, findMappedAuthor(name, email, prepareMappings(authorMappings)));
+}
+
+function publicAuthor(name: string, email: string, author?: AuthorMapping): HistoryAuthor {
   // Once mapped, matched Git identities use the account's public identity.
   const username = author
     ? author.githubUsername
@@ -94,28 +115,39 @@ export function parseGitLog(
   output: string,
   options: Pick<HistoryOptions, 'repository' | 'authorMappings' | 'excludeBots' | 'getCommitURL'>,
 ): HistoryCommit[] {
-  return parseGitLogWithAuthors(output, options).commits;
+  const repositoryUrl = repositoryURL(options.repository.url);
+  function* records() {
+    if (!output.trim()) return;
+    const fields = output.split('\0');
+    if (fields.pop()?.trim() || fields.length % 6 !== 0)
+      throw new Error('Incomplete Git history record.');
+    for (let index = 0; index < fields.length; index += 6) yield fields.slice(index, index + 6);
+  }
+  return parseRecords(records(), options, repositoryUrl).commits;
 }
 
-function parseGitLogWithAuthors(output: string, options: Parameters<typeof parseGitLog>[1]) {
+function authorTime(sha: string, authoredAt: string, committedAt: string): number {
+  const time = Date.parse(authoredAt);
+  if (
+    !/^(?:[\da-f]{40}|[\da-f]{64})$/i.test(sha) ||
+    !Number.isFinite(time) ||
+    !Number.isFinite(Date.parse(committedAt))
+  )
+    throw new Error('Invalid Git history record.');
+  return time;
+}
+
+function parseRecords(
+  records: Iterable<string[]>,
+  options: Parameters<typeof parseGitLog>[1],
+  repositoryUrl: string,
+) {
   const unresolved = new Map<HistoryAuthor, { sha: string; email: string }>();
   const commits: HistoryCommit[] = [];
-  const repositoryUrl = repositoryURL(options.repository.url);
-  if (!output.trim()) return { commits, unresolved };
-  const fields = output.split('\0');
-  const trailing = fields.pop();
-  if (trailing?.trim() || fields.length % 6 !== 0)
-    throw new Error('Incomplete Git history record.');
-  for (let index = 0; index < fields.length; index += 6) {
-    const [rawSha, authoredAt, committedAt, name, email, body] = fields.slice(index, index + 6);
+  let mappings: ReturnType<typeof prepareMappings> | undefined;
+  for (const [rawSha, authoredAt, committedAt, name, email, body] of records) {
     const sha = rawSha.trim();
-    if (
-      !/^(?:[\da-f]{40}|[\da-f]{64})$/i.test(sha) ||
-      !Number.isFinite(Date.parse(authoredAt)) ||
-      !Number.isFinite(Date.parse(committedAt))
-    ) {
-      throw new Error('Invalid Git history record.');
-    }
+    authorTime(sha, authoredAt, committedAt);
     const identities = [{ name, email }];
     for (const match of body.matchAll(
       /^[\t ]*Co-authored-by:[\t ]*(.*?)[\t ]*<([^<>\r\n]+)>[\t ]*\r?$/gim,
@@ -126,12 +158,10 @@ function parseGitLogWithAuthors(output: string, options: Parameters<typeof parse
     for (const identity of identities) {
       if (options.excludeBots !== false && /\[bot\]/i.test(identity.name + identity.email))
         continue;
-      const author = mapAuthor(identity.name, identity.email, options.authorMappings);
-      if (
-        identity === identities[0] &&
-        !author.url &&
-        !findMappedAuthor(name, email, options.authorMappings ?? [])
-      )
+      mappings ??= prepareMappings(options.authorMappings ?? []);
+      const mapping = findMappedAuthor(identity.name, identity.email, mappings);
+      const author = publicAuthor(identity.name, identity.email, mapping);
+      if (identity === identities[0] && !author.url && !mapping)
         unresolved.set(author, { sha, email });
       if (!authors.some((entry) => entry.name === author.name && entry.url === author.url))
         authors.push(author);
@@ -151,7 +181,11 @@ function parseGitLogWithAuthors(output: string, options: Parameters<typeof parse
       url: `${repositoryUrl}/commit/${sha}`,
       repositoryUrl,
     };
-    if (options.getCommitURL) commit.url = options.getCommitURL(commit);
+    if (options.getCommitURL) {
+      commit.url = options.getCommitURL(commit);
+      // A user callback can update the mappings before the next commit.
+      mappings = undefined;
+    }
     commits.push(commit);
   }
   return { commits, unresolved };
@@ -180,20 +214,30 @@ export function createHistoryReader(options: HistoryOptions) {
   const resolveGitHub = options.github
     ? createGitHubResolver(repositoryURL(options.repository.url), options.github, getRoot)
     : undefined;
-  let metadata: Promise<string> | undefined;
-  const getTags = () =>
-    (metadata ??= (async () => {
-      if ((await git(['rev-parse', '--is-shallow-repository'])).trim() === 'true') {
-        throw new Error(
-          'Complete page history requires a full checkout. Run git fetch --unshallow; CI must use fetch-depth: 0.',
-        );
-      }
-      return git([
-        'for-each-ref',
-        '--format=%(objectname)%09%(*objectname)%09%(refname:strip=2)',
-        'refs/tags',
-      ]);
-    })());
+  let ready: Promise<void> | undefined;
+  async function checkCheckout() {
+    if ((await git(['rev-parse', '--is-shallow-repository'])).trim() === 'true')
+      throw new Error(
+        'Complete page history requires a full checkout. Run git fetch --unshallow; CI must use fetch-depth: 0.',
+      );
+  }
+  async function loadTags() {
+    const output = await git([
+      'for-each-ref',
+      '--format=%(objectname)%09%(*objectname)%09%(refname:strip=2)',
+      'refs/tags',
+    ]);
+    const bySha = new Map<string, { name: string; order: number }[]>();
+    for (const [order, line] of output.trim().split('\n').filter(Boolean).entries()) {
+      const [object, peeled, name] = line.split('\t');
+      const sha = peeled || object;
+      const tags = bySha.get(sha);
+      if (tags) tags.push({ name, order });
+      else bySha.set(sha, [{ name, order }]);
+    }
+    return bySha;
+  }
+  let tagIndex: ReturnType<typeof loadTags> | undefined;
 
   async function read(sourcePath: string): Promise<HistoryCommit[]> {
     if (
@@ -210,26 +254,49 @@ export function createHistoryReader(options: HistoryOptions) {
       ...(options.getHistoryPaths?.(source) ?? []).map(normalizeSource),
     ]);
     const repositoryUrl = repositoryURL(options.repository.url);
-    const tags = await getTags();
-    const output = await readPathHistory([...sources]);
-    const parsed = parseGitLogWithAuthors(output, options);
+    await (ready ??= checkCheckout());
+    const [tags, records] = await Promise.all([
+      (tagIndex ??= loadTags()),
+      readPathHistory([...sources]),
+    ]);
+    // Rank the complete, rename-aware history before parsing commit bodies.
+    // Custom callbacks can observe every record and even change its sort key.
+    // Keep lazy mapping validation on that same full path for invalid options.
+    const limit = options.maxGitLogCount;
+    const canLimitRecords =
+      limit !== undefined &&
+      records.length > limit &&
+      !options.getCommitURL &&
+      !options.getReleaseTagURL &&
+      (options.authorMappings ?? []).every(validMapping);
+    const selected = canLimitRecords
+      ? records
+          .map((record) => ({ record, time: authorTime(record[0], record[1], record[2]) }))
+          .sort((a, b) => b.time - a.time || a.record[0].localeCompare(b.record[0]))
+          .slice(0, limit)
+          .map(({ record }) => record)
+      : records;
+    const parsed = parseRecords(selected, options, repositoryUrl);
     const commits = new Map(parsed.commits.map((commit) => [commit.sha, commit]));
-    for (const line of tags.trim().split('\n').filter(Boolean)) {
-      const [object, peeled, name] = line.split('\t');
-      const commit = commits.get(peeled || object);
-      if (commit)
-        (commit.tags ??= []).push({
-          name,
-          url:
-            options.getReleaseTagURL?.(name, commit) ??
-            `${repositoryUrl}/releases/tag/${encodeURIComponent(name)}`,
-        });
-    }
-    const ordered = [...commits.values()].sort(
-      (a, b) => Date.parse(b.date) - Date.parse(a.date) || a.sha.localeCompare(b.sha),
+    // Preserve Git's ref order, including calls to custom release URL builders.
+    const matched = [...commits.values()].flatMap((commit) =>
+      (tags.get(commit.sha) ?? []).map((tag) => ({ commit, ...tag })),
     );
+    for (const { commit, name } of matched.sort((a, b) => a.order - b.order)) {
+      (commit.tags ??= []).push({
+        name,
+        url:
+          options.getReleaseTagURL?.(name, commit) ??
+          `${repositoryUrl}/releases/tag/${encodeURIComponent(name)}`,
+      });
+    }
+    const ordered = [...commits.values()];
+    if (!canLimitRecords)
+      ordered.sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || a.sha.localeCompare(b.sha));
     const result =
-      options.maxGitLogCount === undefined ? ordered : ordered.slice(0, options.maxGitLogCount);
+      canLimitRecords || options.maxGitLogCount === undefined
+        ? ordered
+        : ordered.slice(0, options.maxGitLogCount);
     if (resolveGitHub) {
       await Promise.all(
         result.flatMap((commit) =>

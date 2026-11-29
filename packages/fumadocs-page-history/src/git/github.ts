@@ -96,7 +96,6 @@ export function createGitHubResolver(
       await rename(temporary, file);
     } catch {
       warn('Could not write the GitHub author cache.');
-    } finally {
       if (temporary) await rm(temporary, { force: true }).catch(() => {});
     }
   }

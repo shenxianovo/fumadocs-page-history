@@ -1,25 +1,31 @@
 type Git = (args: string[]) => Promise<string>;
+type Revision = { sha: string; parents: string[]; index: number; linearEnd: number };
 type PathHistory = {
-  changes: Map<string, { record: string; status: string }>;
-  presence: Map<string, boolean>;
+  changes: Map<string, { record: string[]; status: string }>;
+  positions: number[];
 };
 
 /** Keep a path identity per ancestry edge instead of --follow's global path. */
 export function createPathHistoryReader(git: Git) {
-  let graph: Promise<{ head: string; parents: Map<string, string[]> }> | undefined;
-  const getGraph = () =>
-    (graph ??= git(['rev-list', '--parents', 'HEAD']).then((output) => {
-      const parents = new Map(
-        output
-          .trim()
-          .split('\n')
-          .map((line) => {
-            const [sha, ...parents] = line.split(' ');
-            return [sha, parents] as const;
-          }),
-      );
-      return { head: parents.keys().next().value!, parents };
-    }));
+  async function loadGraph() {
+    const output = await git(['rev-list', '--parents', 'HEAD']);
+    const revisions = output
+      .trim()
+      .split('\n')
+      .map((line, index) => {
+        const [sha, ...parents] = line.split(' ');
+        return { sha, parents, index, linearEnd: index };
+      });
+    // Adjacent entries can be skipped together only if every edge between
+    // them is a sole-parent edge. A merge or unrelated next entry ends the run.
+    for (let i = revisions.length - 2; i >= 0; i--) {
+      const revision = revisions[i];
+      if (revision.parents.length === 1 && revision.parents[0] === revisions[i + 1].sha)
+        revision.linearEnd = revisions[i + 1].linearEnd;
+    }
+    return { revisions, bySha: new Map(revisions.map((revision) => [revision.sha, revision])) };
+  }
+  let graph: ReturnType<typeof loadGraph> | undefined;
   const renames = new Map<string, Promise<Map<string, string>>>();
   function getRenames(parent: string, sha: string) {
     const key = `${parent}:${sha}`;
@@ -71,7 +77,7 @@ export function createPathHistoryReader(git: Git) {
   }
 
   const histories = new Map<string, Promise<PathHistory>>();
-  function getPathHistory(source: string, head: string) {
+  function getPathHistory(source: string, head: string, bySha: Map<string, Revision>) {
     let history = histories.get(source);
     if (!history) {
       history = git([
@@ -104,67 +110,95 @@ export function createPathHistoryReader(git: Git) {
             const file = fields[i++];
             if (!/^[ADMTUXB]$/.test(status) || file === undefined)
               throw new Error('Invalid Git path history change.');
-            if (file === source)
-              changes.set(record[0], { record: record.join('\0') + '\0', status });
+            if (file === source) changes.set(record[0], { record, status });
           }
         }
-        return { changes, presence: new Map() };
+        const positions = Array.from(changes.keys(), (sha) => bySha.get(sha)!.index).sort(
+          (a, b) => a - b,
+        );
+        return { changes, positions };
       });
       histories.set(source, history);
     }
     return history;
   }
 
-  return async function read(sources: readonly string[]): Promise<string> {
-    const { head, parents } = await getGraph();
+  return async function read(sources: readonly string[]): Promise<string[][]> {
+    const { revisions, bySha } = await (graph ??= loadGraph());
+    const head = revisions[0].sha;
     const pending = sources.map((source) => ({ source, sha: head }));
-    const visited = new Set<string>();
-    const records = new Map<string, string>();
+    const visited = new Map<string, Set<string>>();
+    const records = new Map<string, string[]>();
 
-    // A fixed path's presence follows its first parent unless that commit adds,
-    // deletes, or modifies it. This avoids a tree query per page/commit/parent.
+    function nextRelevant(sha: string, history: PathHistory): Revision {
+      const revision = bySha.get(sha)!;
+      if (revision.index === revision.linearEnd || history.changes.has(sha)) return revision;
+      // First change at or after this commit in rev-list order.
+      let low = 0;
+      let high = history.positions.length;
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        if (history.positions[mid] < revision.index) low = mid + 1;
+        else high = mid;
+      }
+      return revisions[Math.min(history.positions[low] ?? Infinity, revision.linearEnd)];
+    }
+
+    // Memoize only nodes reached by merge presence checks, for this page.
+    const presence = new Map<PathHistory, Map<string, boolean>>();
     function exists(sha: string, history: PathHistory): boolean {
+      let cached = presence.get(history);
+      if (!cached) {
+        cached = new Map();
+        presence.set(history, cached);
+      }
       const trail: string[] = [];
       let current: string | undefined = sha;
       let present = false;
       while (current) {
-        const cached = history.presence.get(current);
-        if (cached !== undefined) {
-          present = cached;
+        const revision = nextRelevant(current, history);
+        const known = cached.get(revision.sha);
+        if (known !== undefined) {
+          present = known;
           break;
         }
-        trail.push(current);
-        const change = history.changes.get(current);
+        trail.push(revision.sha);
+        const change = history.changes.get(revision.sha);
         if (change) {
           present = change.status !== 'D';
           break;
         }
-        current = parents.get(current)?.[0];
+        current = revision.parents[0];
       }
-      for (const entry of trail) history.presence.set(entry, present);
+      for (const entry of trail) cached.set(entry, present);
       return present;
     }
 
     while (pending.length > 0) {
-      const { source, sha } = pending.pop()!;
-      const key = JSON.stringify([source, sha]);
-      if (visited.has(key)) continue;
-      visited.add(key);
-      const history = await getPathHistory(source, head);
-      const change = history.changes.get(sha);
-      // Traverse all parents even when a pure merge adds no independent edit.
-      // Keep first-parent changes for presence/rename traversal, not publishing.
-      if (
-        change &&
-        ((parents.get(sha)?.length ?? 0) < 2 || (await getMergeChanges(sha)).has(source))
-      ) {
-        records.set(sha, change.record);
+      const { source, sha: start } = pending.pop()!;
+      const history = await getPathHistory(source, head, bySha);
+      if (history.changes.size === 0) continue;
+      const { sha, parents } = nextRelevant(start, history);
+      let seen = visited.get(source);
+      if (!seen) {
+        seen = new Set();
+        visited.set(source, seen);
       }
-      for (const parent of parents.get(sha) ?? []) {
+      if (seen.has(sha)) continue;
+      seen.add(sha);
+      const change = history.changes.get(sha);
+      if (change && (parents.length < 2 || (await getMergeChanges(sha)).has(source)))
+        records.set(sha, change.record);
+
+      for (const parent of parents) {
         let previous = source;
-        if (exists(sha, history) && !exists(parent, history)) {
-          // Follow only an actual rename on this edge. Copies start a new page;
-          // another parent can still carry the branch that created that page.
+        // For a single parent, name-status already tells us when the file
+        // appeared. At a merge, presence must be checked for each edge.
+        if (
+          parents.length === 1
+            ? change?.status === 'A'
+            : exists(sha, history) && !exists(parent, history)
+        ) {
           const renamed = (await getRenames(parent, sha)).get(source);
           if (!renamed) continue;
           previous = renamed;
@@ -172,6 +206,6 @@ export function createPathHistoryReader(git: Git) {
         pending.push({ source: previous, sha: parent });
       }
     }
-    return [...records.values()].join('');
+    return [...records.values()];
   };
 }

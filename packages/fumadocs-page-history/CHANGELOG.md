@@ -1,5 +1,11 @@
 # fumadocs-page-history
 
+## 0.4.3
+
+### Patch Changes
+
+- Generate page history faster: skip linear commit ranges that do not change the page, look up tags by commit SHA, stop copying records that are already limited to `maxGitLogCount`, and resolve file paths asynchronously during compilation. The generated history is unchanged. Writing the GitHub author cache no longer issues a redundant cleanup after the file is renamed into place.
+
 ## 0.4.2
 
 ### Patch Changes

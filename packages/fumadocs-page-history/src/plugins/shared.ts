@@ -78,7 +78,7 @@ export function createFooter(options: GitChangelogOptions) {
       },
     });
     const root = await reader.getRoot();
-    const gitPath = resolveContentPath(absolutePath, root, options.content);
+    const gitPath = await resolveContentPath(absolutePath, root, options.content);
     const commits = await reader.read(gitPath);
     const authors = resolveAuthors(frontmatter.authors ?? [], options.authorMappings);
     // New, untracked documents have no published history to show yet.
