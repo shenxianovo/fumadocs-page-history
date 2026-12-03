@@ -14,11 +14,10 @@
     "lint": "oxlint .",
     "format": "oxfmt",
     "lint:format": "oxfmt --check",
-    "changeset": "changeset",
-    "check": "pnpm lint:format && pnpm lint && pnpm test && pnpm typecheck && pnpm docs-build"
+    "check:changelog": "node --test scripts/release-changelog.test.mjs && node scripts/release-changelog.mjs --verify --manifest packages/fumadocs-page-history/package.json",
+    "check": "pnpm lint:format && pnpm lint && pnpm check:changelog && pnpm test && pnpm typecheck && pnpm docs-build"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.0.1",
     "@types/node": "26.6.4",
     "oxfmt": "^0.71.0",
     "oxlint": "^1.86.0",

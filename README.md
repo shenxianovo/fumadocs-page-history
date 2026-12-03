@@ -54,8 +54,9 @@ The [package README](packages/fumadocs-page-history/README.md) covers GitHub ava
 ```text
 packages/fumadocs-page-history/  Package, CSS, and tests
 docs/                           Fumadocs documentation and interactive demo
-.changeset/                     Package version notes
-.github/workflows/ci.yml         Validation and documentation deployment
+CHANGELOG.md                    Release notes and version source of truth
+scripts/release-changelog.mjs   Changelog validation and release detection
+.github/workflows/ci.yml        Validation, npm/GitHub release, and docs deploy
 ```
 
 The workspace follows the package-and-docs layout used by [Typesense's Fumadocs adapter](https://github.com/typesense/typesense-fumadocs-adapter), using pnpm. The docs app consumes the local package through `workspace:*`; all Fumadocs dependencies come from npm.
@@ -72,14 +73,9 @@ The demo shows a saved snapshot of this repository's history, so it needs no tok
 
 ## Releases
 
-Use `pnpm changeset` for package changes. To release, run `pnpm changeset version`, commit the updated package version and changelog, and push that commit to `main`. Then create and push a matching version tag:
+Releases are driven by [CHANGELOG.md](CHANGELOG.md). Keep ongoing changes under `## [Unreleased]`; to ship a version, move them under `## [X.Y.Z] - YYYY-MM-DD` (or a SemVer prerelease such as `## [0.5.0-beta.1] - YYYY-MM-DD`), update `version` in [packages/fumadocs-page-history/package.json](packages/fumadocs-page-history/package.json) to match, and push to `main`.
 
-```sh
-git tag v0.3.0
-git push origin v0.3.0
-```
-
-Replace `v0.3.0` with `v` followed by the version in `packages/fumadocs-page-history/package.json`. Tags must point to commits on `main`; published versions cannot be reused. CI runs the complete validation and package inspection before publishing to npm. Stable releases use the `latest` dist-tag; prereleases such as `v0.3.0-beta.1` use `next`. Pushing a branch or opening a pull request does not publish a package.
+After `pnpm check` passes on `main`, CI checks whether the top released version in `CHANGELOG.md` already has a `v<version>` tag. When it doesn't, CI publishes the package to npm with provenance (`latest` for stable versions, `next` for prereleases) and creates the matching `v<version>` Git tag and GitHub Release (with `--prerelease` for prereleases) using that section's notes. Pushing a branch or opening a pull request only runs validation.
 
 Publishing uses [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) from GitHub Actions. Configure the package's trusted publisher once on npm with:
 
