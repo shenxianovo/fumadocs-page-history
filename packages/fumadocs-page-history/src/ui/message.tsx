@@ -2,7 +2,7 @@
 
 import Markdown from 'react-markdown';
 import Link from 'fumadocs-core/link';
-import { safeURL } from './shared';
+import { safeURL } from './url';
 
 interface MarkdownNode {
   type: string;

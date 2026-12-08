@@ -44,13 +44,15 @@ A page with no commits and no `authors` shows neither section.
 
 ## Collection options
 
-If a collection sets its own compiler options, they replace the global ones, so register the plugin in the collection too. For MDX, wrap the options in `applyMdxPreset` to keep the Fumadocs defaults:
+If a collection sets its own compiler options, they replace the global ones, so register the plugin in the collection too. For MDX collections in Fumadocs MDX 16, wrap the options in `applyMdxPreset` inside `defineDocs`:
 
-```ts
-import { applyMdxPreset, defineDocs } from 'fumadocs-mdx/config';
+```ts title="lib/source.ts"
+import { applyMdxPreset } from 'fumadocs-mdx/config';
+import { defineDocs } from 'fumadocs-mdx/macro';
 import { remarkGitChangelog } from 'fumadocs-page-history/remark';
 
 export const docs = defineDocs({
+  dir: 'content/docs',
   docs: {
     mdxOptions: applyMdxPreset({
       remarkPlugins: [
@@ -66,7 +68,7 @@ export const docs = defineDocs({
 });
 ```
 
-For Sätteri, add `gitChangelog(options)` to `docs.satteriOptions.mdastPlugins` and set `docs.compiler` to `'satteri'`.
+For Sätteri collections in Fumadocs MDX 16, set `compiler: 'satteri'` on `docs` and add `gitChangelog(options)` to `docs.satteriOptions.mdastPlugins` (Fumadocs MDX applies the Sätteri preset to `satteriOptions` automatically). In `@fumadocs/astro`, configure per-collection `mdastPlugins` under `fumadocs({ collections: { docs: { ... } } })` in `astro.config.mjs`.
 
 ## Advanced Git controls
 

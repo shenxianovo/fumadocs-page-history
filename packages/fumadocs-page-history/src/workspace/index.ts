@@ -1,7 +1,9 @@
 import path from 'node:path';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { x } from 'tinyexec';
 import { normalizeRepositoryPath } from '../paths';
+import { normalizeWorkspaceEndpoint } from '../endpoint';
 import { buildInlineChanges } from './inline';
 import type { PageChangesResult } from '../index';
 
@@ -120,6 +122,97 @@ export async function readPageChanges(
     previous = await git(['cat-file', 'blob', spec]);
   }
   return buildInlineChanges(previous, current, file);
+}
+
+export interface WorkspacePluginOptions extends WorkspaceOptions {
+  /** Endpoint path to serve during local development. Default: `'/api/page-changes'`. */
+  endpoint?: string;
+}
+
+/** Development-only Vite middleware plugin for frameworks without a Node API route (such as static Astro or SPA Vite apps). */
+export function createWorkspacePlugin({
+  endpoint = '/api/page-changes',
+  ...options
+}: WorkspacePluginOptions) {
+  const handle = createWorkspaceHandler(options);
+  const targetPath = normalizeWorkspaceEndpoint(endpoint);
+  return {
+    name: 'fumadocs-page-history:workspace',
+    apply: 'serve' as const,
+    configureServer(server: {
+      middlewares: {
+        use: (
+          fn: (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => void,
+        ) => unknown;
+      };
+    }) {
+      server.middlewares.use(async (req, res, next) => {
+        const rawUrl = (req as IncomingMessage & { originalUrl?: string }).originalUrl ?? req.url;
+        if (!rawUrl) {
+          next();
+          return;
+        }
+        let pathname: string | undefined;
+        try {
+          if (rawUrl.startsWith('/') && !rawUrl.startsWith('//')) {
+            pathname = new URL(rawUrl, 'http://localhost').pathname;
+          } else if (/^https?:\/\//i.test(rawUrl)) {
+            pathname = new URL(rawUrl).pathname;
+          }
+        } catch {
+          pathname = undefined;
+        }
+        if (pathname !== targetPath) {
+          next();
+          return;
+        }
+        const hostHeader =
+          typeof req.headers.host === 'string' ? req.headers.host.trim() : undefined;
+        const rawAuthority = req.headers[':authority'];
+        const authorityHeader = typeof rawAuthority === 'string' ? rawAuthority.trim() : undefined;
+        const authority = Array.isArray(rawAuthority)
+          ? undefined
+          : hostHeader && authorityHeader
+            ? hostHeader === authorityHeader
+              ? hostHeader
+              : undefined
+            : (hostHeader ?? authorityHeader);
+        const encrypted = Boolean((req.socket as { encrypted?: boolean } | undefined)?.encrypted);
+        const scheme = encrypted ? 'https' : 'http';
+        let requestUrl: URL | undefined;
+        if (authority) {
+          try {
+            const base = new URL(`${scheme}://${authority}`);
+            const candidate = rawUrl.startsWith('/') ? new URL(rawUrl, base) : new URL(rawUrl);
+            if (candidate.origin === base.origin) requestUrl = candidate;
+          } catch {
+            requestUrl = undefined;
+          }
+        }
+        try {
+          const headers = new Headers();
+          for (const [key, value] of Object.entries(req.headers)) {
+            if (key.startsWith(':')) continue;
+            if (typeof value === 'string') headers.set(key, value);
+            else if (Array.isArray(value)) {
+              for (const item of value) headers.append(key, item);
+            }
+          }
+          const response = await handle(
+            new Request(requestUrl ?? `${scheme}://invalid.localhost${targetPath}`, {
+              method: req.method ?? 'GET',
+              headers,
+            }),
+          );
+          res.statusCode = response.status;
+          response.headers.forEach((value, key) => res.setHeader(key, value));
+          res.end(Buffer.from(await response.arrayBuffer()));
+        } catch (error) {
+          next(error);
+        }
+      });
+    },
+  };
 }
 
 /** Local-development-only Web GET endpoint. Production always returns 404. */

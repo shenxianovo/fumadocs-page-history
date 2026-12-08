@@ -1,10 +1,15 @@
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import type { List, Paragraph } from 'mdast';
+import { readFileSync, readdirSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToMarkdown } from 'fumadocs-core/server';
 import { TranslationProvider } from '@fuma-translate/react';
 import { FrameworkProvider } from 'fumadocs-core/framework';
 import { gitChangelogTranslations, zhCN } from '../src/i18n';
 import { expect, it, vi } from 'vitest';
 import { getContributors, shouldShowContributors, type HistoryCommit } from '../src';
-import { GitChangelog, GitContributors } from '../src/ui';
+import { GitChangeTight, GitChangelog, GitContributors, gitChangelogComponents } from '../src/ui';
 import { CommitMessage } from '../src/ui/message';
 import { HistoryDate, isFreshChange, relativeDate } from '../src/ui/shared';
 
@@ -375,4 +380,140 @@ it('keeps manually rendered instances distinct when given custom anchors', () =>
     'second-history-contributors',
     'second-history',
   ]);
+});
+
+it('exports every injected UI component for runtime component maps such as Astro islands', () => {
+  const { FumadocsPageHistory, ...flat } = gitChangelogComponents;
+  expect(Object.keys(flat)).toEqual([
+    'GitChangelog',
+    'GitContributors',
+    'GitChangelogLabel',
+    'GitPageChanges',
+    'GitChangeBlock',
+    'GitChangeText',
+    'GitChangeList',
+    'GitChangeTight',
+  ]);
+  for (const component of Object.values(flat)) {
+    expect(component).toBeTypeOf('function');
+  }
+  expect(FumadocsPageHistory).toEqual(flat);
+});
+
+it('unwraps the paragraph of a tight item across MDX child shapes', () => {
+  const CustomParagraph = (_props: { children: string }) => <p>custom paragraph</p>;
+  expect(
+    renderToStaticMarkup(
+      <GitChangeTight>
+        <p>
+          <em>host</em>
+        </p>
+      </GitChangeTight>,
+    ),
+  ).toBe('<em>host</em>');
+  expect(
+    renderToStaticMarkup(
+      <GitChangeTight>
+        {['\n', <CustomParagraph key="p">custom</CustomParagraph>, ' \n']}
+      </GitChangeTight>,
+    ),
+  ).toBe('custom');
+});
+
+it('uses fixed heading labels in place of translations, including hidden-heading regions', () => {
+  const labels = { contributors: 'People', history: 'Changes' };
+  const html = renderToStaticMarkup(
+    <TranslationProvider translations={zhCN().value}>
+      <GitChangelog commits={[commit]} labels={labels} />
+      <GitChangelog commits={[commit]} labels={labels} hideChangelogHeader hideContributorsHeader />
+    </TranslationProvider>,
+  );
+  expect(html).toMatch(/<h2[^>]*id="git-contributors"[^>]*>(?:<[^>]+>)*People/);
+  expect(html).toMatch(/<h2[^>]*id="git-history"[^>]*>(?:<[^>]+>)*Changes/);
+  expect(html).toContain('aria-label="People"');
+  expect(html).toContain('aria-label="Changes"');
+  expect(html).not.toContain('页面历史');
+  expect(html).toContain('最后编辑于');
+});
+
+it('gives processed Markdown a Markdown form and leaves the history out of search records', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const markdown = await renderToMarkdown(
+      <>
+        <GitChangelog commits={[commit]} numCommitHashLetters={4} />
+        <GitContributors commits={[]} locale="zh-CN" />
+        <GitChangelog commits={[]} showContributors={false} labels={{ history: 'Changes' }} />
+      </>,
+    );
+    expect(markdown).toBe(
+      [
+        '## Contributors',
+        '',
+        '- Example',
+        '',
+        '## Page history',
+        '',
+        '- [`aaaa`](https://example.com/commit/a) Initial commit (2026-01-01)',
+        '',
+        '## 贡献者',
+        '',
+        '暂无贡献者。',
+        '',
+        '## Changes',
+        '',
+        'No history yet.',
+      ].join('\n'),
+    );
+    expect(await renderToMarkdown(<GitChangelog commits={[commit]} />, { target: 'search' })).toBe(
+      '',
+    );
+    expect(error).not.toHaveBeenCalled();
+  } finally {
+    error.mockRestore();
+  }
+});
+
+it('preserves Markdown link labels, destinations and inline commit formatting', async () => {
+  const url = 'https://example.org/a)b';
+  const markdown = await renderToMarkdown(
+    <GitChangelog
+      commits={[
+        { ...commit, authors: [{ name: 'A]B\r\n[C]\\D', url }], url, message: '**Keep**\n`code`' },
+      ]}
+      labels={{ contributors: 'Our\nteam', history: 'Page\r\nhistory' }}
+    />,
+  );
+  const tree = unified().use(remarkParse).parse(markdown);
+  expect(tree.children.map((node) => node.type)).toEqual(['heading', 'list', 'heading', 'list']);
+  expect(markdown).toContain('## Our team');
+  expect(markdown).toContain('## Page history');
+  const item = (index: number) =>
+    (tree.children[index] as List).children[0].children[0] as Paragraph;
+  expect(item(1).children[0]).toMatchObject({
+    type: 'link',
+    url,
+    children: [{ value: 'A]B [C]\\D' }],
+  });
+  expect(item(3).children).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'link', url }),
+      expect.objectContaining({ type: 'strong' }),
+      expect.objectContaining({ type: 'inlineCode', value: 'code' }),
+    ]),
+  );
+});
+
+it('keeps the component map importable from Server Components', () => {
+  // A 'use client' entry would turn the map into an opaque client reference under RSC.
+  const dist = (file: string) =>
+    readFileSync(new URL(`../dist/ui/${file}`, import.meta.url), 'utf8');
+  for (const file of ['index.js', 'changelog.js', 'contributors.js', 'tight.js'])
+    expect(dist(file)).not.toMatch(/^\s*["']use client["']/);
+  for (const file of ['changelog-client.js', 'contributors-client.js', 'label.js', 'workspace.js'])
+    expect(dist(file)).toMatch(/^\s*["']use client["']/);
+  for (const file of readdirSync(new URL('../dist/ui/', import.meta.url)).filter((file) =>
+    file.endsWith('.js'),
+  ))
+    expect(dist(file)).not.toContain('@fumari/oxc-wasm');
 });

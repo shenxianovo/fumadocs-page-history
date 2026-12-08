@@ -39,9 +39,9 @@ Add this after your Fumadocs styles:
 
 ### Register the plugin
 
-Add the plugin to `source.config.ts`. The only required option is your repository URL, which is used for commit and release links:
+Add the plugin in your configuration. The only required option is your repository URL, which is used for commit and release links:
 
-<Tabs items={["MDX", "Sätteri"]}>
+<Tabs items={["MDX", "Sätteri", "Astro"]}>
 <Tab>
 
 ```ts title="source.config.ts"
@@ -65,12 +65,28 @@ export default defineConfig({
 </Tab>
 <Tab>
 
+Enable `compiler: 'satteri'` on your collection in `lib/source.ts` (with `@fumadocs/satteri` and `satteri` installed), and register `gitChangelog` under `satteriOptions` in `source.config.ts`:
+
+```npm
+npm i @fumadocs/satteri satteri
+```
+
+```ts title="lib/source.ts"
+import { defineDocs } from 'fumadocs-mdx/macro';
+
+export const docs = defineDocs({
+  dir: 'content/docs',
+  docs: {
+    compiler: 'satteri',
+  },
+});
+```
+
 ```ts title="source.config.ts"
 import { defineConfig } from 'fumadocs-mdx/config';
 import { gitChangelog } from 'fumadocs-page-history/satteri';
 
 export default defineConfig({
-  compiler: 'satteri',
   satteriOptions: {
     mdastPlugins: [
       gitChangelog({
@@ -79,6 +95,47 @@ export default defineConfig({
     ],
   },
 });
+```
+
+</Tab>
+<Tab>
+
+For `@fumadocs/astro`, register `gitChangelog` in `astro.config.mjs` and include `gitChangelogComponents` in your collection's `components` module so footers and workspace highlights hydrate inside `FumadocsIsland`:
+
+```js title="astro.config.mjs"
+import { defineConfig } from 'astro/config';
+import fumadocs from '@fumadocs/astro';
+import { gitChangelog } from 'fumadocs-page-history/satteri';
+
+export default defineConfig({
+  integrations: [
+    fumadocs({
+      components: './src/components/mdx.tsx',
+      mdastPlugins: [
+        gitChangelog({
+          repository: { url: 'https://github.com/owner/repository' },
+        }),
+      ],
+    }),
+  ],
+});
+```
+
+```tsx title="src/components/mdx.tsx"
+import defaultMdxComponents from 'fumadocs-ui/mdx';
+import { DocsBody } from 'fumadocs-ui/layouts/docs/page';
+import { gitChangelogComponents } from 'fumadocs-page-history/ui';
+import type { MDXComponents } from 'mdx/types';
+
+export function getMDXComponents(components?: MDXComponents) {
+  return {
+    ...defaultMdxComponents,
+    ...gitChangelogComponents,
+    ...components,
+  } satisfies MDXComponents;
+}
+
+export default getMDXComponents({ wrapper: DocsBody });
 ```
 
 </Tab>

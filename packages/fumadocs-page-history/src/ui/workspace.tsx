@@ -13,6 +13,7 @@ import { useTranslations } from '@fuma-translate/react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { InlinePageChanges, PageChangesResult, SourceRange } from '../index';
+import { normalizeWorkspaceEndpoint } from '../endpoint';
 import { highlightRemovedWords } from './removed-words';
 
 interface RemovedContent {
@@ -62,7 +63,7 @@ export function GitPageChanges({
       if (document.hidden || pending) return;
       pending = true;
       try {
-        const url = new URL(endpoint, window.location.href);
+        const url = new URL(normalizeWorkspaceEndpoint(endpoint), window.location.href);
         if (url.origin !== window.location.origin)
           throw new Error('The endpoint must be same-origin.');
         url.searchParams.set('path', sourcePath);

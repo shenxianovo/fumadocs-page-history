@@ -8,7 +8,9 @@ import { rehypeToc } from 'fumadocs-core/mdx-plugins/rehype-toc';
 import { remarkHeading } from 'fumadocs-core/mdx-plugins/remark-heading';
 import { compileMdx } from '@fumadocs/satteri/compile';
 import { applySatteriPreset } from '@fumadocs/satteri/preset';
+import { mdxToJs } from 'satteri';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { createFooter } from '../src/plugins/shared';
 import { remarkGitChangelog, type GitChangelogOptions } from '../src/remark';
 import { gitChangelog } from '../src/satteri';
 import type { ChangelogFrontmatter } from '../src';
@@ -57,10 +59,11 @@ afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 const probe = `data:text/javascript,${encodeURIComponent(`
 export function GitChangelog(props) { return 'HISTORY:' + JSON.stringify(props); }
 export function GitContributors(props) { return 'CONTRIBUTORS:' + JSON.stringify(props); }
-export function GitChangelogLabel({ section }) { return section === 'contributors' ? 'Contributors' : 'Page history'; }
+export function GitChangelogLabel({ section, label }) { return label ?? (section === 'contributors' ? 'Contributors' : 'Page history'); }
 export function GitPageChanges({ children }) { return children; }
 export function GitChangeBlock({ children }) { return children; }
 export function GitChangeList({ children }) { return children; }
+export { GitChangeTight } from '${import.meta.resolve('../dist/ui/index.js')}';
 export function GitChangeText({ value }) { return value; }
 `)}`;
 
@@ -69,7 +72,7 @@ export function GitChangeText({ value }) { return value; }
 const workspaceProbe = `data:text/javascript,${encodeURIComponent(`
 import { createElement } from '${import.meta.resolve('react')}';
 import { GitPageChangesView } from '${import.meta.resolve('../dist/ui/index.js')}';
-export { GitChangelog, GitContributors, GitChangelogLabel, GitChangeBlock, GitChangeText, GitChangeList } from ${JSON.stringify(probe)};
+export { GitChangelog, GitContributors, GitChangelogLabel, GitChangeBlock, GitChangeText, GitChangeList, GitChangeTight } from ${JSON.stringify(probe)};
 export function GitPageChanges({ children }) {
   const blocks = Array.isArray(children) ? children : [children];
   const restored = blocks.map(child => child && typeof child === 'object'
@@ -321,6 +324,23 @@ describe.each(['remark', 'satteri'] as const)('%s automatic footer', (compiler) 
     expect(empty.toc.map((item) => item.url)).toEqual(['#article']);
   });
 
+  it('uses display.labels for both the TOC and the page, per file when display is a function', async () => {
+    const display = vi.fn((file: string) =>
+      file.endsWith('page.mdx') ? { labels: { contributors: 'A & B', history: 'R&D "API"' } } : {},
+    );
+    const { toc, html } = await build({ settings: { ...options, display } });
+    expect(display).toHaveBeenCalledWith(path.join(cwd, 'apps/docs/page.mdx'));
+    expect(toc.slice(-2).map((item) => renderToStaticMarkup(<>{item.title}</>))).toEqual([
+      'A &amp; B',
+      'R&amp;D &quot;API&quot;',
+    ]);
+    expect(html).toContain('&quot;labels&quot;:{&quot;contributors&quot;:&quot;A &amp; B&quot;');
+    const other = await build({ settings: { ...options, display }, extension: 'md' });
+    expect(other.toc.slice(-1).map((item) => renderToStaticMarkup(<>{item.title}</>))).toEqual([
+      'Page history',
+    ]);
+  });
+
   it('keeps footer anchors distinct from authored headings and honors custom IDs', async () => {
     const { toc } = await build({ content: '## Git history\n\n## Git contributors' });
     expect(new Set(toc.map((item) => item.url)).size).toBe(4);
@@ -355,4 +375,151 @@ describe.each(['remark', 'satteri'] as const)('%s automatic footer', (compiler) 
     expect(html).toContain('Existing');
     expect(html).toContain('HISTORY:');
   });
+
+  it('works in default preset array order after remarkHeading without leaking [toc]', async () => {
+    const filePath = path.join(cwd, 'apps/docs/page.mdx');
+    const code =
+      compiler === 'remark'
+        ? String(
+            await compile(
+              { value: source, path: filePath, data: { frontmatter: {} } },
+              {
+                format: 'mdx',
+                outputFormat: 'program',
+                remarkPlugins: [remarkHeading, [remarkGitChangelog, options]],
+                rehypePlugins: [rehypeToc],
+              },
+            ),
+          )
+        : (
+            await compileMdx({
+              source,
+              filePath,
+              format: 'mdx',
+              frontmatter: {},
+              environment: 'bundler',
+              options: await applySatteriPreset({
+                mdastPlugins: [gitChangelog(options)],
+                rehypeCodeOptions: false,
+              })('bundler'),
+            })
+          ).code;
+    expect(code).not.toContain('[toc]');
+    const executable = code
+      .replaceAll('fumadocs-page-history/ui', probe)
+      .replaceAll('react/jsx-runtime', import.meta.resolve('react/jsx-runtime'));
+    const { default: Content, toc } = await import(
+      `data:text/javascript,${encodeURIComponent(executable)}`
+    );
+    const html = renderToStaticMarkup(<Content />);
+    expect(html).not.toContain('id="git-history"');
+    expect((toc as { url: string }[]).map((item) => item.url)).toContain('#git-history');
+  });
+});
+
+it('keeps [toc] heading markers for legacy pipelines without headingHooks', async () => {
+  const footer = createFooter(options);
+  const nodes = await footer(
+    path.join(cwd, 'apps/docs/page.mdx'),
+    {},
+    { type: 'root', children: [] },
+    { hasHeadingHooks: false },
+  );
+  expect(JSON.stringify(nodes)).toContain('[toc]');
+});
+
+it('adapts Sätteri output for @fumadocs/astro frontmatter, TOC data, and island hydration', async () => {
+  const filePath = path.join(cwd, 'apps/docs/page.mdx');
+  const buildAstro = async (
+    astroFrontmatter: ChangelogFrontmatter,
+    settings: GitChangelogOptions = options,
+    mdxSource = source,
+  ) =>
+    compileMdx({
+      source: mdxSource,
+      filePath,
+      format: 'mdx',
+      environment: 'bundler',
+      options: {
+        ...(await applySatteriPreset({
+          mdastPlugins: [gitChangelog(settings)],
+          rehypeCodeOptions: false,
+          rehypeTocOptions: { exportToc: { as: 'data' } },
+        })('bundler')),
+        data: { astro: { frontmatter: astroFrontmatter } },
+      },
+    });
+
+  const disabled = await buildAstro({ gitChangelog: false });
+  expect(disabled.code).not.toContain('GitChangelog');
+
+  const compiled = await buildAstro(
+    { authors: ['Alex'] },
+    { ...options, display: { locale: 'zh-CN' } },
+  );
+  expect(compiled.code).not.toContain("from 'fumadocs-page-history/ui'");
+  expect(compiled.code).toContain('GitChangelog');
+  expect(compiled.code).not.toContain('[toc]');
+  expect((compiled.data.rehypeToc as { title: string; url: string }[]).slice(-2)).toEqual([
+    { title: '贡献者', url: '#git-contributors', depth: 2 },
+    { title: '页面历史', url: '#git-history', depth: 2 },
+  ]);
+  // The data TOC is text frozen at compile time: the page headings receive the same text.
+  expect(compiled.code).toMatch(
+    /labels:\s*\{\s*"?contributors"?:\s*"贡献者",\s*"?history"?:\s*"页面历史"/,
+  );
+
+  const titles = async (display: GitChangelogOptions['display']) =>
+    (await buildAstro({}, { ...options, display })).data.rehypeToc as { title: string }[];
+  // Without a bundled preset for the locale, the source text; custom labels for any language.
+  expect((await titles({ locale: 'zh-TW' })).slice(-2).map((item) => item.title)).toEqual([
+    'Contributors',
+    'Page history',
+  ]);
+  const custom = await buildAstro(
+    {},
+    {
+      ...options,
+      display: () => ({ locale: 'zh-TW', labels: { contributors: 'A & B', history: 'R&D "API"' } }),
+    },
+  );
+  expect(
+    (custom.data.rehypeToc as { title: string }[]).slice(-2).map((item) => item.title),
+  ).toEqual(['A & B', 'R&D "API"']);
+  const executable = custom.code.replaceAll(
+    'react/jsx-runtime',
+    import.meta.resolve('react/jsx-runtime'),
+  );
+  const { default: Page } = await import(`data:text/javascript,${encodeURIComponent(executable)}`);
+  const { gitChangelogComponents } = await import('../dist/ui/index.js');
+  const html = renderToStaticMarkup(<Page components={gitChangelogComponents} />);
+  expect(html).toMatch(/<h2[^>]*id="git-history"[^>]*>(?:<[^>]+>)*R&amp;D &quot;API&quot;/);
+  expect(html).toMatch(/<h2[^>]*id="git-contributors"[^>]*>(?:<[^>]+>)*A &amp; B/);
+
+  vi.stubEnv('NODE_ENV', 'development');
+  try {
+    // Run without remarkStructure so gitChangelog itself must opt into Sätteri positions.
+    const workspaceResult = await mdxToJs('+++\ntitle = "TOML"\n+++\n\nBody copy.\n', {
+      fileURL: new URL(`file://${filePath}`),
+      features: { frontmatter: true, gfm: true, directive: true },
+      data: { astro: { frontmatter: {} } },
+      mdastPlugins: [gitChangelog({ ...options, workspaceChanges: true })],
+    });
+    expect(workspaceResult.code).not.toContain("from 'fumadocs-page-history/ui'");
+    expect(workspaceResult.code).toContain('GitPageChanges');
+    expect(workspaceResult.code).toContain('GitChangeBlock');
+    expect(workspaceResult.code).toContain('GitChangeText');
+    expect(workspaceResult.code).not.toMatch(/\bGitChange(?:Block|List)\b[^)]*\bkey:/);
+
+    const colliding = await buildAstro(
+      {},
+      { ...options, workspaceChanges: { endpoint: 'api/custom-changes' } },
+      'import { GitChangelog, GitPageChanges } from "./local";\n\nBody mentions FumadocsPageHistory.\n',
+    );
+    expect(colliding.code).toContain('FumadocsPageHistory.GitChangelog');
+    expect(colliding.code).toContain('FumadocsPageHistory.GitPageChanges');
+    expect(colliding.code).toContain('/api/custom-changes');
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

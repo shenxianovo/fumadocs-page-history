@@ -20,7 +20,10 @@ After [installing the plugin](/docs), add `workspaceChanges: true` next to `repo
 
 ### Add the local endpoint
 
-The page fetches its comparison from an API route. In Next.js:
+During local development, the page fetches its comparison from `/api/page-changes`. For Next.js or SSR servers, mount `createWorkspaceHandler`; for Vite-based frameworks (including static Astro without a server adapter and React Router SPA), you can mount `createWorkspacePlugin` in Vite instead:
+
+<Tabs items={["Next.js", "Vite / Astro", "React Router", "TanStack Start", "Waku"]}>
+<Tab>
 
 ```ts title="app/api/page-changes/route.ts"
 import { createWorkspaceHandler } from 'fumadocs-page-history/workspace';
@@ -30,7 +33,82 @@ export const dynamic = 'force-dynamic';
 export const GET = createWorkspaceHandler({ contentDirectory: 'content/docs' });
 ```
 
-`contentDirectory` is your content folder's path from the **root of the Git repository**, not from the app. If the app lives in a subfolder, include it: this site, for example, uses `docs/content/docs`. Set `repositoryDirectory` only if the server runs outside the checkout. To serve the route at another URL, set `workspaceChanges: { endpoint: '/api/my-page-changes' }`.
+</Tab>
+<Tab>
+
+```ts title="vite.config.ts / astro.config.mjs"
+import { createWorkspacePlugin } from 'fumadocs-page-history/workspace';
+
+// Inside Vite `plugins` (e.g. `vite: { plugins: [...] }` in Astro):
+createWorkspacePlugin({ contentDirectory: 'content/docs' });
+```
+
+If your Astro site already uses a server adapter, you can mount `src/pages/api/page-changes.ts` instead:
+
+```ts title="src/pages/api/page-changes.ts"
+import type { APIRoute } from 'astro';
+import { createWorkspaceHandler } from 'fumadocs-page-history/workspace';
+
+export const prerender = false;
+
+const handle = createWorkspaceHandler({ contentDirectory: 'content/docs' });
+
+export const GET: APIRoute = ({ request }) => handle(request);
+```
+
+</Tab>
+<Tab>
+
+For SSR builds (`ssr: true`), either use `createWorkspacePlugin` in `vite.config.ts` or register the route in `app/routes.ts` and exclude `/api/page-changes` from `prerender` in `react-router.config.ts`. For SPA builds (`ssr: false`), use `createWorkspacePlugin`.
+
+```ts title="app/routes/api.page-changes.ts"
+import type { Route } from './+types/api.page-changes';
+import { createWorkspaceHandler } from 'fumadocs-page-history/workspace';
+
+const handle = createWorkspaceHandler({ contentDirectory: 'content/docs' });
+
+export function loader({ request }: Route.LoaderArgs) {
+  return handle(request);
+}
+```
+
+```ts title="app/routes.ts"
+import { route, type RouteConfig } from '@react-router/dev/routes';
+
+export default [route('api/page-changes', 'routes/api.page-changes.ts')] satisfies RouteConfig;
+```
+
+</Tab>
+<Tab>
+
+```ts title="src/routes/api/page-changes.ts"
+import { createFileRoute } from '@tanstack/react-router';
+import { createWorkspaceHandler } from 'fumadocs-page-history/workspace';
+
+const handle = createWorkspaceHandler({ contentDirectory: 'content/docs' });
+
+export const Route = createFileRoute('/api/page-changes')({
+  server: {
+    handlers: {
+      GET: ({ request }) => handle(request),
+    },
+  },
+});
+```
+
+</Tab>
+<Tab>
+
+```ts title="src/pages/_api/api/page-changes.ts"
+import { createWorkspaceHandler } from 'fumadocs-page-history/workspace';
+
+export const GET = createWorkspaceHandler({ contentDirectory: 'content/docs' });
+```
+
+</Tab>
+</Tabs>
+
+`contentDirectory` is your content folder's path from the **root of the Git repository**, not from the app. If the app lives in a subfolder, include it: this site, for example, uses `docs/content/docs`. Set `repositoryDirectory` only if the server runs outside the checkout. To serve the route at another URL, set `workspaceChanges: { endpoint: '/api/my-page-changes' }` (and pass the same `endpoint` to `createWorkspacePlugin` if used).
 
 ## Review changes
 

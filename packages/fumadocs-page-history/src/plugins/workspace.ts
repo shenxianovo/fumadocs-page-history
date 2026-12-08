@@ -3,16 +3,28 @@ import { readFile } from 'node:fs/promises';
 import type { Root, RootContent, List } from 'mdast';
 import type { SourceRange } from '../index';
 import type { MdxjsEsm, MdxJsxFlowElement } from 'mdast-util-mdx';
-import { valueToEstree } from 'estree-util-value-to-estree';
 import { createHistoryReader } from '../git';
 import { resolveContentPath } from '../paths';
 import { sourceHash } from '../workspace/inline';
-import type { GitChangelogOptions } from './shared';
+import { expressionAttribute as attr, type GitChangelogOptions } from './shared';
+import { esmBindings, rootEsm } from './esm';
+import { normalizeWorkspaceEndpoint } from '../endpoint';
 import { paragraphText } from '../workspace/text';
 
 export function createWorkspaceWrapper(options: GitChangelogOptions) {
   let reader: ReturnType<typeof createHistoryReader> | undefined;
-  return async (file: string, tree: Root): Promise<RootContent[] | undefined> => {
+  return async (
+    file: string,
+    tree: Root,
+    {
+      astro = false,
+      materialize = false,
+    }: {
+      astro?: boolean;
+      /** Copy the nodes first, for trees of live handles like Sätteri's. */
+      materialize?: boolean;
+    } = {},
+  ): Promise<RootContent[] | undefined> => {
     if (!options.workspaceChanges || process.env.NODE_ENV !== 'development') return;
     const absolute = path.resolve(file);
     if (options.filter && !options.filter(absolute)) return;
@@ -25,33 +37,34 @@ export function createWorkspaceWrapper(options: GitChangelogOptions) {
     });
     const gitPath = await resolveContentPath(absolute, await reader.getRoot(), options.content);
     const source = await readFile(absolute, 'utf8');
-    const serialized = JSON.stringify(tree);
-    let provider = '_FumadocsInlineChanges';
-    while (serialized.includes(provider)) provider += '_';
-    const block = `${provider}Block`;
-    const textComponent = `${provider}Text`;
-    const listComponent = `${provider}List`;
-    const attr = (name: string, value: unknown) => ({
-      type: 'mdxJsxAttribute' as const,
+    const components = [
+      'GitPageChanges',
+      'GitChangeBlock',
+      'GitChangeText',
+      'GitChangeList',
+      'GitChangeTight',
+    ] as const;
+    // Names the module declares, see the footer: Astro islands render local components with Astro.
+    const locals = esmBindings(rootEsm(tree));
+    let localPrefix = '_FumadocsInlineChanges';
+    const localNames = (prefix: string) => [
+      prefix,
+      ...components.slice(1).map((name) => prefix + name.slice('GitChange'.length)),
+    ];
+    while (localNames(localPrefix).some((name) => locals.has(name))) localPrefix += '_';
+    const useNamespace =
+      astro && components.some((name) => locals.has(name)) && !locals.has('FumadocsPageHistory');
+    const names = components.map((name, i) => [
       name,
-      value: {
-        type: 'mdxJsxAttributeValueExpression' as const,
-        value: JSON.stringify(value),
-        data: {
-          estree: {
-            type: 'Program' as const,
-            sourceType: 'module' as const,
-            body: [{ type: 'ExpressionStatement' as const, expression: valueToEstree(value) }],
-          },
-        },
-      },
-    });
+      astro ? `${useNamespace ? 'FumadocsPageHistory.' : ''}${name}` : localNames(localPrefix)[i],
+    ]);
+    const [provider, block, textComponent, listComponent, tightComponent] = names.map(
+      ([, local]) => local,
+    );
     const imports: RootContent[] = [];
     const ranges: SourceRange[] = [];
     const children: RootContent[] = [];
-    // Satteri nodes are live handles. Materialize before removing/reinserting
-    // them so nested children are not references to removed native nodes.
-    const materialized = JSON.parse(serialized) as Root;
+    const working = materialize ? (JSON.parse(JSON.stringify(tree)) as Root) : tree;
     function wrap(node: RootContent, list?: List, itemIndex = 0): RootContent {
       if (!node.position) return node;
       const index = ranges.length;
@@ -68,7 +81,8 @@ export function createWorkspaceWrapper(options: GitChangelogOptions) {
           type: 'mdxJsxFlowElement',
           name: listComponent,
           attributes: [
-            attr('key', index),
+            // Island mode spreads attributes into React props where a `key` field triggers a React 19 error.
+            ...(astro ? [] : [attr('key', index)]),
             attr('index', index),
             attr('ordered', !!node.ordered),
             attr('start', node.start ?? 1),
@@ -139,22 +153,24 @@ export function createWorkspaceWrapper(options: GitChangelogOptions) {
           );
         }
         const loose = list.spread || list.children.some((item) => item.spread);
+        // A tight item renders its text without <p>. The paragraph itself stays, with its
+        // position, so search records and processed Markdown read it like any other page.
         content = node.children.map((child) =>
-          !loose && child.type === 'paragraph'
-            ? ({
+          loose || child.type !== 'paragraph'
+            ? child
+            : ({
                 type: 'mdxJsxFlowElement',
-                name: null,
+                name: tightComponent,
                 attributes: [],
-                children: child.children,
-              } as MdxJsxFlowElement)
-            : child,
+                children: [child],
+              } as MdxJsxFlowElement),
         );
       }
       return {
         type: 'mdxJsxFlowElement',
         name: block,
         attributes: [
-          attr('key', index),
+          ...(astro ? [] : [attr('key', index)]),
           attr('index', index),
           ...(node.type === 'table' ? [attr('table', true)] : []),
           ...(list
@@ -170,46 +186,42 @@ export function createWorkspaceWrapper(options: GitChangelogOptions) {
         children: content,
       } as MdxJsxFlowElement;
     }
-    for (const node of materialized.children) {
-      if (node.type === 'mdxjsEsm' || node.type === 'yaml') imports.push(node);
+    for (const node of working.children) {
+      if (node.type === 'mdxjsEsm' || node.type === 'yaml' || node.type === 'toml')
+        imports.push(node);
       else children.push(wrap(node));
     }
-    const names = [
-      ['GitPageChanges', provider],
-      ['GitChangeBlock', block],
-      ['GitChangeText', textComponent],
-      ['GitChangeList', listComponent],
-    ];
     const moduleName = 'fumadocs-page-history/ui';
-    const esm: MdxjsEsm = {
-      type: 'mdxjsEsm',
-      value: `import { ${names.map(([name, local]) => `${name} as ${local}`).join(', ')} } from '${moduleName}';`,
-      data: {
-        estree: {
-          type: 'Program',
-          sourceType: 'module',
-          body: [
-            {
-              type: 'ImportDeclaration',
-              attributes: [],
-              source: { type: 'Literal', value: moduleName },
-              specifiers: names.map(([name, local]) => ({
-                type: 'ImportSpecifier',
-                imported: { type: 'Identifier', name },
-                local: { type: 'Identifier', name: local },
-              })),
+    const esm: MdxjsEsm | undefined = astro
+      ? undefined
+      : {
+          type: 'mdxjsEsm',
+          value: `import { ${names.map(([name, local]) => `${name} as ${local}`).join(', ')} } from '${moduleName}';`,
+          data: {
+            estree: {
+              type: 'Program',
+              sourceType: 'module',
+              body: [
+                {
+                  type: 'ImportDeclaration',
+                  attributes: [],
+                  source: { type: 'Literal', value: moduleName },
+                  specifiers: names.map(([name, local]) => ({
+                    type: 'ImportSpecifier',
+                    imported: { type: 'Identifier', name },
+                    local: { type: 'Identifier', name: local },
+                  })),
+                },
+              ],
             },
-          ],
-        },
-      },
-    };
-    const endpoint =
-      typeof options.workspaceChanges === 'object'
-        ? (options.workspaceChanges.endpoint ?? '/api/page-changes')
-        : '/api/page-changes';
+          },
+        };
+    const endpoint = normalizeWorkspaceEndpoint(
+      typeof options.workspaceChanges === 'object' ? options.workspaceChanges.endpoint : undefined,
+    );
     return [
       ...imports,
-      esm,
+      ...(esm ? [esm] : []),
       {
         type: 'mdxJsxFlowElement',
         name: provider,

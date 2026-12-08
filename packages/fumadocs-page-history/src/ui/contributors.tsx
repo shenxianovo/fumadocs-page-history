@@ -1,10 +1,8 @@
-'use client';
-
-import { useTranslations } from '@fuma-translate/react';
-import { Heading } from 'fumadocs-ui/components/heading';
-import { getContributors, type HistoryAuthor, type HistoryCommit } from '../index';
-import { Author } from './shared';
-import { GitChangelogLabel } from './label';
+import { asMarkdown } from 'fumadocs-core/server';
+import type { HistoryAuthor, HistoryCommit } from '../index';
+import type { GitChangelogLabels } from '../labels';
+import { GitContributorsClient } from './contributors-client';
+import { contributorsMarkdown } from './markdown';
 
 export interface GitContributorsProps {
   commits: readonly HistoryCommit[];
@@ -14,46 +12,13 @@ export interface GitContributorsProps {
   hideContributorsHeader?: boolean;
   id?: string;
   className?: string;
+  /** Fixed heading text in place of the translated labels. */
+  labels?: GitChangelogLabels;
 }
 
-export function GitContributors({
-  commits,
-  authors = [],
-  locale = 'en',
-  hideContributorsHeader = false,
-  id,
-  className = '',
-}: GitContributorsProps) {
-  const headingId = id ?? 'git-contributors';
-  const t = useTranslations({ note: 'git changelog' });
-  const contributors = getContributors(commits, authors);
-  return (
-    <section
-      className={`fgc fgc-section fgc-contributors ${className}`}
-      aria-labelledby={hideContributorsHeader ? undefined : headingId}
-      aria-label={hideContributorsHeader ? t('Contributors') : undefined}
-      data-git-contributors
-    >
-      {!hideContributorsHeader && (
-        <Heading as="h2" id={headingId} className="fgc-heading">
-          <GitChangelogLabel section="contributors" />
-        </Heading>
-      )}
-      {contributors.length ? (
-        <ul className="fgc-author-list not-prose">
-          {contributors.map((author) => (
-            <li
-              key={author.url ?? author.name}
-              className="fgc-contributor"
-              title={`${author.commitsCount} ${author.commitsCount === 1 ? t('Commit') : t('Commits')}`}
-            >
-              <Author author={author} locale={locale} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="fgc-empty">{t('No contributors yet.')}</p>
-      )}
-    </section>
-  );
+/** Not a client module, see `GitChangelog`: answers processed Markdown before any hook runs. */
+export function GitContributors(props: GitContributorsProps) {
+  const target = asMarkdown();
+  if (target) return target === 'search' ? null : contributorsMarkdown(props);
+  return <GitContributorsClient {...props} />;
 }

@@ -11,7 +11,18 @@ import { compareParagraphs } from './text';
 export const sourceHash = (source: string) => createHash('sha256').update(source).digest('hex');
 
 function frontmatter(source: string) {
-  return source.match(/^(?:\uFEFF)?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/)?.[0] ?? '';
+  const opening = /^\uFEFF?(---|\+\+\+)\r?\n/.exec(source);
+  if (!opening) return '';
+  const delimiter = opening[1];
+  for (let start = opening[0].length; start < source.length;) {
+    const newline = source.indexOf('\n', start);
+    const end = newline === -1 ? source.length : newline;
+    const lineEnd = newline !== -1 && source[end - 1] === '\r' ? end - 1 : end;
+    if (source.slice(start, lineEnd) === delimiter)
+      return source.slice(0, newline === -1 ? end : newline + 1);
+    start = end + 1;
+  }
+  return '';
 }
 
 /** Expand removals to complete Markdown blocks, preserving their original position. */

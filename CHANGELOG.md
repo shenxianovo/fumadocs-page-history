@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
+- Support Fumadocs 16.20+ and `@fumadocs/satteri` 0.9+ `headingHooks` (`data-fd-toc: 'only'`) in both `remarkGitChangelog` and `gitChangelog`, preventing literal `[toc]` markers from appearing in headings and tables of contents when registered in default preset plugin arrays while retaining `[toc]` compatibility for Fumadocs 16.17–16.19.
+- Support `satteri` 0.11 in `peerDependencies` (`^0.10.5 || ^0.11.0`) and request Sätteri source positions for workspace changes and Astro frontmatter in code.
+- Add `@fumadocs/astro` island support in `fumadocs-page-history/satteri`: read declarative YAML/TOML frontmatter from `ctx.data.astro.frontmatter`, render data-mode TOC labels and the page headings with the same compile-time text (`display.labels`, else the bundled Chinese text for Simplified Chinese `display.locale` values, else English), omit `mdxjsEsm` component imports and spread `key` attributes inside Astro islands (falling back to a namespaced component on local name collisions), preserve `toml` frontmatter and handle `+++` TOML diffs in workspace changes, normalize relative workspace endpoints consistently on client and server, and export `gitChangelogComponents` from `fumadocs-page-history/ui` for hydrating history and inline diffs inside `FumadocsIsland`.
+- Add `display.labels` (`{ contributors, history }`) to fix the section heading text in both the page and the table of contents, and accept `display` as a function of the source path for per-page settings such as each language's `locale` and `labels`.
+- Read `gitChangelog` and `authors` from frontmatter in code (`export const frontmatter = { ... }`, including Fumadocs MDX and `@fumadocs/astro`) as literal values. Literal section controls override their YAML counterparts individually. Dynamic controls keep their declarative defaults and produce a build warning.
+- Preserve static and runtime search records for tight lists with `workspaceChanges`, including page props, inline MDX and the configured `remarkStructure` record types.
+- Render `GitChangelog` and `GitContributors` as processed Markdown under React Server Components (`renderToMarkdown()` / `getText('processed')`) and omit them from component search records.
+- Expose `gitChangelogComponents` from a server-importable UI entry point and keep the client boundaries on the interactive components.
+- Add `createWorkspacePlugin` to `fumadocs-page-history/workspace` for serving `/api/page-changes` through Vite's development middleware in frameworks without a server route or adapter (such as static Astro sites and React Router SPA).
+
 ## [0.4.3] - 2026-11-29
 
 - Generate page history faster: skip linear commit ranges that do not change the page, look up tags by commit SHA, stop copying records that are already limited to `maxGitLogCount`, and resolve file paths asynchronously during compilation. The generated history is unchanged. Writing the GitHub author cache no longer issues a redundant cleanup after the file is renamed into place.

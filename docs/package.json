@@ -10,17 +10,17 @@
   },
   "dependencies": {
     "@fuma-translate/react": "^1.0.2",
-    "@fumadocs/story": "^1.5.0",
-    "@fumari/stf": "^1.1.1",
-    "cn": "^0.4.0",
-    "fumadocs-core": "^16.17.1",
-    "fumadocs-mdx": "^15.4.7",
+    "@fumadocs/story": "^1.5.5",
+    "@fumari/stf": "^1.1.2",
+    "cn": "^0.5.2",
+    "fumadocs-core": "^16.20.0",
+    "fumadocs-mdx": "^16.0.0",
     "fumadocs-page-history": "workspace:*",
-    "fumadocs-ui": "npm:@fumadocs/base-ui@^16.17.1",
+    "fumadocs-ui": "npm:@fumadocs/base-ui@^16.20.0",
     "lucide-react": "^1.50.0",
-    "next": "16.3.8",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "next": "16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",

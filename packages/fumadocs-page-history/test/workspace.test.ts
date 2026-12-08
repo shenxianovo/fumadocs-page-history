@@ -1,9 +1,10 @@
+import { PassThrough } from 'node:stream';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createWorkspaceHandler, readPageChanges } from '../src/workspace';
+import { createWorkspaceHandler, createWorkspacePlugin, readPageChanges } from '../src/workspace';
 import { buildInlineChanges } from '../src/workspace/inline';
 
 const temporary: string[] = [];
@@ -62,6 +63,29 @@ it('decorates complete blocks and preserves unchanged context without line numbe
   ]);
   expect(result.changes.removed[0].beforeLine).toBe(3);
   expect(result.changes.sourceHash).toHaveLength(64);
+});
+
+it.each([
+  ['+++', '\n', ''],
+  ['---', '\r\n', '\uFEFF'],
+])(
+  'ends empty %s frontmatter before a matching delimiter in the body',
+  (delimiter, newline, bom) => {
+    const page = (word: string) =>
+      bom + [delimiter, delimiter, '', word, '', delimiter, '', 'End'].join(newline);
+    expect(buildInlineChanges(page('Before'), page('After'), 'docs/page.mdx')).toMatchObject({
+      changes: { metadataChanged: false, removed: [{ markdown: 'Before', beforeLine: 4 }] },
+    });
+  },
+);
+
+it('keeps TOML metadata changes out of deleted prose just like YAML', () => {
+  const result = buildInlineChanges(
+    '+++\ntitle = "Old"\n+++\n\nSame\n',
+    '+++\ntitle = "New"\n+++\n\nSame\n',
+    'docs/page.md',
+  );
+  expect(result).toMatchObject({ changed: true, changes: { metadataChanged: true, removed: [] } });
 });
 
 it('keeps metadata changes out of deleted prose, and handles EOF and CRLF', () => {
@@ -203,4 +227,118 @@ it('serves only local same-origin development requests, with no cache or local p
   expect((await handler(new Request(url.replace('localhost', 'rebind.example')))).status).toBe(403);
   expect((await handler(new Request(url, { method: 'POST' }))).status).toBe(405);
   expect((await handler(new Request('http://localhost/api/page-changes'))).status).toBe(400);
+});
+
+it('serves workspace changes through the Vite dev middleware plugin without catching unrelated routes', async () => {
+  const r = repo();
+  r.write('docs/page.md', 'Base\n');
+  r.commit();
+  r.write('docs/page.md', 'Edited\n');
+  const plugin = createWorkspacePlugin({ ...r.options, endpoint: 'api/custom-changes' });
+  expect(plugin.apply).toBe('serve');
+  let middleware:
+    | ((
+        req: NodeJS.ReadableStream & {
+          url?: string;
+          originalUrl?: string;
+          method?: string;
+          headers: Record<string, string | string[] | undefined>;
+          socket?: { encrypted?: boolean };
+        },
+        res: {
+          statusCode: number;
+          setHeader: (name: string, value: string | string[]) => void;
+          end: (chunk?: Uint8Array | string) => void;
+        },
+        next: (err?: unknown) => void,
+      ) => void)
+    | undefined;
+  plugin.configureServer({
+    middlewares: {
+      use(fn) {
+        middleware = fn as typeof middleware;
+      },
+    },
+  });
+  expect(middleware).toBeTypeOf('function');
+
+  async function dispatch(req: {
+    url?: string;
+    originalUrl?: string;
+    method?: string;
+    headers: Record<string, string | string[] | undefined>;
+  }) {
+    const next = vi.fn();
+    let statusCode = 200;
+    const headers: Record<string, string | string[]> = {};
+    let body: Buffer | undefined;
+    const done = new Promise<void>((resolve) => {
+      middleware!(
+        Object.assign(new PassThrough(), req),
+        {
+          set statusCode(value: number) {
+            statusCode = value;
+          },
+          get statusCode() {
+            return statusCode;
+          },
+          setHeader(name, value) {
+            headers[name.toLowerCase()] = value;
+          },
+          end(chunk) {
+            body = chunk ? Buffer.from(chunk) : Buffer.alloc(0);
+            resolve();
+          },
+        },
+        (err?: unknown) => {
+          next(err);
+          resolve();
+        },
+      );
+    });
+    await done;
+    return { next, statusCode, headers, text: body?.toString('utf8') ?? '' };
+  }
+
+  vi.stubEnv('NODE_ENV', 'development');
+  const skipped = await dispatch({ url: '/docs/page', headers: { host: 'localhost:4321' } });
+  expect(skipped.next).toHaveBeenCalledTimes(1);
+
+  const hit = await dispatch({
+    url: '/',
+    originalUrl: '/api/custom-changes?path=docs%2Fpage.md',
+    method: 'GET',
+    headers: { host: 'localhost:4321', ':authority': 'localhost:4321' },
+  });
+  expect(hit.next).not.toHaveBeenCalled();
+  expect(hit.statusCode).toBe(200);
+  expect(hit.headers['cache-control']).toBe('no-store');
+  expect(JSON.parse(hit.text)).toMatchObject({ changed: true, changes: { additions: 1 } });
+
+  const h2Local = await dispatch({
+    originalUrl: '/api/custom-changes?path=docs%2Fpage.md',
+    method: 'GET',
+    headers: { ':authority': 'localhost:4321', origin: 'http://localhost:4321' },
+  });
+  expect(h2Local.statusCode).toBe(200);
+
+  for (const headers of [
+    {},
+    { ':authority': 'evil.example' },
+    { host: 'localhost:4321', ':authority': 'evil.example' },
+  ]) {
+    const blocked = await dispatch({
+      originalUrl: '/api/custom-changes?path=docs%2Fpage.md',
+      method: 'GET',
+      headers,
+    });
+    expect(blocked.statusCode).toBe(403);
+  }
+
+  const mismatchedAbsolute = await dispatch({
+    originalUrl: 'http://localhost:4321/api/custom-changes?path=docs%2Fpage.md',
+    method: 'GET',
+    headers: { ':authority': 'evil.example' },
+  });
+  expect(mismatchedAbsolute.statusCode).toBe(403);
 });
