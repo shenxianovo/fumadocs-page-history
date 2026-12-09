@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-09
+
+- Fix `remarkGitChangelog` rejecting direct calls in TypeScript (`TS2684`); it is now typed as a function that accepts an optional unified processor as `this`.
+- Fix a partial `gitChangelog` object in frontmatter code re-enabling sections that YAML `gitChangelog: false` turned off; each code field now overrides only its own section.
+- Set the `width` and `height` of contributor avatars to 36px to match the 0.5.1 CSS, so pages without the preset CSS no longer show 28px avatars.
+
 ## [0.5.1] - 2026-12-09
 
 - Restore 36px contributor avatars and 1rem contributor names (from 28px and 0.875rem in 0.4.2).

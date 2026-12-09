@@ -20,6 +20,7 @@ const display = {
 | Option                                          | Default   | Description                                                         |
 | ----------------------------------------------- | --------- | ------------------------------------------------------------------- |
 | `locale`                                        | `en`      | Language for dates and contributor names.                           |
+| `labels`                                        | —         | Fixed `{ contributors, history }` headings, also in On this page.   |
 | `defaultExpanded`                               | `false`   | Open the commit list when the page loads.                           |
 | `commitsRelativeTime`                           | `false`   | Show commits from the past week as "2 days ago" instead of a date.  |
 | `showContributors`                              | `true`    | Show the contributors section.                                      |
@@ -31,7 +32,7 @@ const display = {
 | `id`, `contributorsId`                          | Automatic | Anchor IDs for the two sections.                                    |
 | `className`                                     | —         | Extra classes for the wrapper.                                      |
 
-`locale` affects only dates and contributor names. Labels such as "Page history" and "Last edited" come from your site's translations. Set them up as shown in [Single-language site](#single-language-site).
+`locale` affects dates and contributor names. Other text such as "Last edited" comes from your site's translations, and so do the two section headings unless you set `labels`. Set the translations up as shown in [Single-language site](#single-language-site). Headings rendered outside those translations, in `@fumadocs/astro` islands and processed Markdown, use `labels`, then the bundled Chinese text for Simplified Chinese locales, then English.
 
 - The section headings appear in **On this page**, with anchors that don't clash with your own headings. If you render more than one instance on a page, give each an `id`. Its contributors section then uses `<id>-contributors`.
 - With `commitsRelativeTime`, commits older than a week still show a date, so you can tell them apart. The "Last edited" summary is always relative.

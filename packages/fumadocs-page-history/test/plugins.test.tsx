@@ -9,6 +9,7 @@ import { remarkHeading } from 'fumadocs-core/mdx-plugins/remark-heading';
 import { compileMdx } from '@fumadocs/satteri/compile';
 import { applySatteriPreset } from '@fumadocs/satteri/preset';
 import { mdxToJs } from 'satteri';
+import { VFile } from 'vfile';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createFooter } from '../src/plugins/shared';
 import { remarkGitChangelog, type GitChangelogOptions } from '../src/remark';
@@ -430,10 +431,9 @@ it('keeps [toc] heading markers for legacy pipelines without headingHooks', asyn
 
 it('runs the remark transformer when called directly without a unified processor', async () => {
   const tree: import('mdast').Root = { type: 'root', children: [] };
-  // Plain JavaScript callers (and their tests) invoke the plugin without a processor as `this`.
-  const plugin = remarkGitChangelog as (options: GitChangelogOptions) => unknown;
-  const transform = plugin(options) as (tree: unknown, file: unknown) => Promise<void>;
-  await transform(tree, { path: path.join(cwd, 'apps/docs/page.mdx'), data: {} });
+  // Callers and their tests may invoke the plugin without a processor as `this`.
+  const transform = remarkGitChangelog(options);
+  await transform(tree, new VFile({ path: path.join(cwd, 'apps/docs/page.mdx') }), () => {});
   expect(JSON.stringify(tree)).toContain('GitChangelog');
 });
 

@@ -65,11 +65,18 @@ export function createFrontmatterReader() {
     }
     if (!result) return frontmatter;
     const merged = { ...frontmatter, ...result.values };
-    if (
-      typeof frontmatter.gitChangelog === 'object' &&
-      typeof result.values.gitChangelog === 'object'
-    )
-      merged.gitChangelog = { ...frontmatter.gitChangelog, ...result.values.gitChangelog };
+    // Code objects override YAML per section, so expand a YAML boolean into both sections first.
+    if (typeof result.values.gitChangelog === 'object') {
+      const declared = frontmatter.gitChangelog;
+      merged.gitChangelog = {
+        ...(declared === false
+          ? { disableChangelog: true, disableContributors: true }
+          : typeof declared === 'object'
+            ? declared
+            : {}),
+        ...result.values.gitChangelog,
+      };
+    }
     return merged;
   };
 }

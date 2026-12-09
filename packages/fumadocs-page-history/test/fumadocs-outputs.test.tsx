@@ -522,6 +522,17 @@ it('merges only literal code controls over declarative settings', () => {
         controls('disableChangelog: true, disableContributors: props.x'),
       ),
     ).toEqual({ gitChangelog: { disableChangelog: true, disableContributors: true } });
+    // A YAML `false` turns off both sections; a partial code object overrides only its own field.
+    expect(
+      read(
+        'page',
+        { gitChangelog: false },
+        controls('disableChangelog: props.x, disableContributors: true'),
+      ),
+    ).toEqual({ gitChangelog: { disableChangelog: true, disableContributors: true } });
+    expect(read('page', { gitChangelog: false }, controls('disableContributors: false'))).toEqual({
+      gitChangelog: { disableChangelog: true, disableContributors: false },
+    });
   } finally {
     warn.mockRestore();
   }

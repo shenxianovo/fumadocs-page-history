@@ -1,13 +1,20 @@
 import type { Root } from 'mdast';
-import type { Plugin } from 'unified';
+import type { Processor, Transformer } from 'unified';
 import { createFooter, createFrontmatterReader, type GitChangelogOptions } from './plugins/shared';
 import type { ChangelogFrontmatter } from './index';
 import { createWorkspaceWrapper } from './plugins/workspace';
 
 export type { GitChangelogOptions } from './plugins/shared';
 
-/** Append Git history to every Markdown/MDX document at compile time. */
-export const remarkGitChangelog: Plugin<[GitChangelogOptions], Root> = function (options) {
+/**
+ * Append Git history to every Markdown/MDX document at compile time. Register it with a
+ * unified processor so it can see the processor's heading hooks; it also runs without one.
+ */
+export function remarkGitChangelog(
+  this: Processor | void,
+  options: GitChangelogOptions,
+): Transformer<Root> {
+  const processor = this as Processor | undefined;
   const footer = createFooter(options);
   const wrap = createWorkspaceWrapper(options);
   const readFrontmatter = createFrontmatterReader();
@@ -28,7 +35,8 @@ export const remarkGitChangelog: Plugin<[GitChangelogOptions], Root> = function 
     // The nodes themselves: plugins like remarkInclude track embedded sources by node identity.
     const children = await wrap(file.path, tree);
     if (children) tree.children = children;
-    const headingHooks = (this?.data?.() as { headingHooks?: unknown[] } | undefined)?.headingHooks;
+    const headingHooks = (processor?.data() as { headingHooks?: unknown[] } | undefined)
+      ?.headingHooks;
     const nodes = await footer(file.path, frontmatter, tree, {
       hasHeadingHooks: Array.isArray(headingHooks) && headingHooks.length > 0,
     });
@@ -38,4 +46,4 @@ export const remarkGitChangelog: Plugin<[GitChangelogOptions], Root> = function 
       else tree.children.push(node);
     }
   };
-};
+}

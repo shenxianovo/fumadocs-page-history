@@ -49,8 +49,8 @@ export function Author({
         <img
           src={avatar}
           alt=""
-          width={compact ? 22 : 28}
-          height={compact ? 22 : 28}
+          width={compact ? 22 : 36}
+          height={compact ? 22 : 36}
           loading="lazy"
           className="fgc-avatar"
         />
