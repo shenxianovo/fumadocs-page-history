@@ -38,7 +38,7 @@
   max-width: 100%;
   color: inherit;
   text-decoration: none;
-  font-size: 0.875rem;
+  font-size: 1rem;
   line-height: 1.5;
 }
 .fgc a.fgc-author {
@@ -51,8 +51,8 @@
 .fgc-avatar {
   display: inline-flex;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   margin: 0;
   border-radius: 50%;
   object-fit: cover;
@@ -62,7 +62,7 @@
   align-items: center;
   justify-content: center;
   background: var(--color-fd-secondary);
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   color: var(--color-fd-muted-foreground);
 }
 .fgc-author-compact .fgc-avatar {

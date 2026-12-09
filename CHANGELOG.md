@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-09
+
+- Restore 36px contributor avatars and 1rem contributor names (from 28px and 0.875rem in 0.4.2).
+- Fix `remarkGitChangelog` throwing `Cannot read properties of undefined (reading 'data')` when its transformer is called directly instead of through a unified processor.
+
 ## [0.5.0] - 2026-12-08
 
 - Support Fumadocs 16.20+ and `@fumadocs/satteri` 0.9+ `headingHooks` (`data-fd-toc: 'only'`) in both `remarkGitChangelog` and `gitChangelog`, preventing literal `[toc]` markers from appearing in headings and tables of contents when registered in default preset plugin arrays while retaining `[toc]` compatibility for Fumadocs 16.17–16.19.

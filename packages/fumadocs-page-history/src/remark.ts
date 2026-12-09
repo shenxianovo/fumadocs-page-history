@@ -28,7 +28,7 @@ export const remarkGitChangelog: Plugin<[GitChangelogOptions], Root> = function 
     // The nodes themselves: plugins like remarkInclude track embedded sources by node identity.
     const children = await wrap(file.path, tree);
     if (children) tree.children = children;
-    const headingHooks = (this.data?.() as { headingHooks?: unknown[] } | undefined)?.headingHooks;
+    const headingHooks = (this?.data?.() as { headingHooks?: unknown[] } | undefined)?.headingHooks;
     const nodes = await footer(file.path, frontmatter, tree, {
       hasHeadingHooks: Array.isArray(headingHooks) && headingHooks.length > 0,
     });

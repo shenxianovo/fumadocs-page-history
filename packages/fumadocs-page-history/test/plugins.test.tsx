@@ -428,6 +428,15 @@ it('keeps [toc] heading markers for legacy pipelines without headingHooks', asyn
   expect(JSON.stringify(nodes)).toContain('[toc]');
 });
 
+it('runs the remark transformer when called directly without a unified processor', async () => {
+  const tree: import('mdast').Root = { type: 'root', children: [] };
+  // Plain JavaScript callers (and their tests) invoke the plugin without a processor as `this`.
+  const plugin = remarkGitChangelog as (options: GitChangelogOptions) => unknown;
+  const transform = plugin(options) as (tree: unknown, file: unknown) => Promise<void>;
+  await transform(tree, { path: path.join(cwd, 'apps/docs/page.mdx'), data: {} });
+  expect(JSON.stringify(tree)).toContain('GitChangelog');
+});
+
 it('adapts Sätteri output for @fumadocs/astro frontmatter, TOC data, and island hydration', async () => {
   const filePath = path.join(cwd, 'apps/docs/page.mdx');
   const buildAstro = async (
