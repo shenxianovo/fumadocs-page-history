@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-19
+
+- Support Fumadocs 17: `fumadocs-core` and `fumadocs-ui` peer ranges now accept `^16.17.0 || ^17.0.0`, so installing on 17 no longer reports unmet peer dependencies. Fumadocs 16.17+ keeps working unchanged.
+- Document which `@fumadocs/satteri` and `satteri` versions to install for each Fumadocs release, now that the latest `@fumadocs/satteri` requires Fumadocs 17.
+
 ## [0.5.2] - 2026-12-09
 
 - Fix `remarkGitChangelog` rejecting direct calls in TypeScript (`TS2684`); it is now typed as a function that accepts an optional unified processor as `this`.

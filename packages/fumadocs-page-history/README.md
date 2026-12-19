@@ -6,7 +6,7 @@ Show each page's Git history and contributors at the bottom of your Fumadocs pag
 
 ## Quick start
 
-You need Node.js 24.14+, Fumadocs 16.17+, and a Git checkout with full history.
+You need Node.js 24.14+, Fumadocs 16.17+ or 17, and a Git checkout with full history.
 
 ```sh
 pnpm add fumadocs-page-history
@@ -89,5 +89,7 @@ export const GET = createWorkspaceHandler({ contentDirectory: 'content/docs' });
 - [Display & language](https://fumadocs-page-history.vercel.app/docs/localization): display options and Chinese labels.
 - [Configuration reference](https://fumadocs-page-history.vercel.app/docs/configuration): all options.
 - [Troubleshooting](https://fumadocs-page-history.vercel.app/docs/troubleshooting): missing footers and outdated history.
+
+This is an independent, community-maintained project. If it's useful to you, a ⭐ on [GitHub](https://github.com/shenxianovo/fumadocs-page-history) helps others find it.
 
 Inspired by [Nolebase Git Changelog](https://nolebase-integrations.ayaka.io/pages/en/integrations/git-changelog/); see [NOTICE](./NOTICE).

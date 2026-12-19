@@ -12,7 +12,7 @@ While you write, it can also highlight [uncommitted edits](/docs/workspace-chang
 
 ## Setup
 
-You need Node.js 24.14 or later, Fumadocs 16.17 or later, and a Git checkout with full history.
+You need Node.js 24.14 or later, Fumadocs 16.17 or later (including 17), and a Git checkout with full history.
 
 <Steps>
 <Step>
@@ -71,7 +71,14 @@ Enable `compiler: 'satteri'` on your collection in `lib/source.ts` (with `@fumad
 npm i @fumadocs/satteri satteri
 ```
 
-This installs the latest pair, which needs Fumadocs 16.18.3 or later. On earlier Fumadocs 16.17 releases, install `@fumadocs/satteri@0.6 satteri@0.10` instead.
+The latest `@fumadocs/satteri` needs Fumadocs 17. On Fumadocs 16, install the versions that match your release:
+
+| Fumadocs        | Install                              |
+| --------------- | ------------------------------------ |
+| 17              | `@fumadocs/satteri satteri`          |
+| 16.20.3+        | `@fumadocs/satteri@0.9 satteri@0.11` |
+| 16.18.3–16.20.2 | `@fumadocs/satteri@0.8 satteri@0.11` |
+| 16.17.0–16.18.2 | `@fumadocs/satteri@0.6 satteri@0.10` |
 
 ```ts title="lib/source.ts"
 import { defineDocs } from 'fumadocs-mdx/macro';
@@ -179,3 +186,5 @@ To convert an existing shallow clone, run `git fetch --unshallow`.
 | Change how history looks, or use Chinese      | [Display & language](/docs/localization)       |
 | Look up an option                             | [Configuration reference](/docs/configuration) |
 | Fix a missing or outdated footer              | [Troubleshooting](/docs/troubleshooting)       |
+
+This is an independent, community-maintained project. If it's useful to you, a ⭐ on [GitHub](https://github.com/shenxianovo/fumadocs-page-history) helps others find it.

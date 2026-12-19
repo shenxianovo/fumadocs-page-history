@@ -5,8 +5,7 @@ allowBuilds:
   esbuild: false
   sharp: false
 minimumReleaseAgeExclude:
-  - '@fumadocs/base-ui@16.20.0'
-  - '@fumadocs/local-content@0.3.3'
-  - '@fumadocs/satteri@0.9.0'
-  - fumadocs-core@16.20.0
-  - fumadocs-mdx@16.0.0
+  - '@fumadocs/story@1.5.8'
+  - fumadocs-core@17.0.2
+  - fumadocs-mdx@16.1.5
+  - fumadocs-ui@17.0.2

@@ -13,7 +13,7 @@ Show each page's Git history and contributors at the bottom of your Fumadocs pag
 
 ## Quick start
 
-You need Node.js 24.14+, Fumadocs 16.17+, and a Git checkout with full history.
+You need Node.js 24.14+, Fumadocs 16.17+ or 17, and a Git checkout with full history.
 
 ```sh
 pnpm add fumadocs-page-history
@@ -48,6 +48,8 @@ export default defineConfig({
 Every committed page now ends with its contributors and history. History is read from Git during the build, so the deployed site doesn't need Git, but CI needs a full checkout (`fetch-depth: 0` in GitHub Actions).
 
 The [package README](packages/fumadocs-page-history/README.md) covers GitHub avatars, migrated pages, and highlighting uncommitted edits. The [documentation](https://fumadocs-page-history.vercel.app/docs) covers everything else.
+
+This is an independent, community-maintained project. If it's useful to you, a ⭐ on GitHub helps others find it.
 
 ## Workspace
 
