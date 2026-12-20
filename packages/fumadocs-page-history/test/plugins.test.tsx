@@ -60,7 +60,7 @@ afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 const probe = `data:text/javascript,${encodeURIComponent(`
 export function GitChangelog(props) { return 'HISTORY:' + JSON.stringify(props); }
 export function GitContributors(props) { return 'CONTRIBUTORS:' + JSON.stringify(props); }
-export function GitChangelogLabel({ section, label }) { return label ?? (section === 'contributors' ? 'Contributors' : 'Page history'); }
+export function GitChangelogLabel({ section, children }) { return children ?? (section === 'contributors' ? 'Contributors' : 'Page history'); }
 export function GitPageChanges({ children }) { return children; }
 export function GitChangeBlock({ children }) { return children; }
 export function GitChangeList({ children }) { return children; }

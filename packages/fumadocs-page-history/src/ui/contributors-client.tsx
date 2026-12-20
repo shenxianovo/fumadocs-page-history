@@ -29,7 +29,7 @@ export function GitContributorsClient({
     >
       {!hideContributorsHeader && (
         <Heading as="h2" id={headingId} className="fgc-heading">
-          <GitChangelogLabel section="contributors" label={labels?.contributors} />
+          <GitChangelogLabel section="contributors">{labels?.contributors}</GitChangelogLabel>
         </Heading>
       )}
       {contributors.length ? (

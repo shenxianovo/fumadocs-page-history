@@ -131,11 +131,16 @@ type Compiler = 'remark' | 'satteri' | 'astro';
 async function compilePage(
   compiler: Compiler,
   name: keyof typeof documents,
-  { runtime = false, workspaceChanges = false, headingsOnly = false } = {},
+  {
+    runtime = false,
+    workspaceChanges = false,
+    headingsOnly = false,
+    display = undefined as GitChangelogOptions['display'],
+  } = {},
 ): Promise<Outputs> {
   const filePath = path.join(cwd, name);
   const source = documents[name];
-  const options = { ...settings, workspaceChanges };
+  const options = { ...settings, workspaceChanges, display };
   const structureOptions = headingsOnly ? { types: ['heading' as const] } : {};
   let code: string;
   let structuredData: unknown;
@@ -271,8 +276,13 @@ describe.each(['remark', 'satteri'] as const)('%s with Fumadocs 16.20 outputs', 
     async (_, runtime, workspaceChanges) => {
       vi.stubEnv('NODE_ENV', workspaceChanges ? 'development' : 'production');
       try {
-        const { module, code } = await build('plain.mdx', { runtime, workspaceChanges });
+        const { module, code, structuredData } = await build('plain.mdx', {
+          runtime,
+          workspaceChanges,
+          display: { labels: { contributors: 'Fixed people', history: 'Fixed log' } },
+        });
         expect(code).toContain('fumadocs-page-history/ui');
+        expect(JSON.stringify(structuredData)).not.toContain('Fixed');
         const markdown =
           typeof module._markdown === 'string'
             ? module._markdown
@@ -286,6 +296,7 @@ describe.each(['remark', 'satteri'] as const)('%s with Fumadocs 16.20 outputs', 
           '[toc]',
           'sourceHash',
           'Writer',
+          'Fixed',
         ])
           expect(markdown).not.toContain(leak);
       } finally {

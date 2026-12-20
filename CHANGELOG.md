@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-20
+
+- Fix `display.labels` leaving blank titles in the table of contents with `@fumadocs/satteri` 0.6 and 0.7 (Fumadocs 16.17–16.18).
+- Fix the install table recommending `@fumadocs/satteri` 0.8 for Fumadocs 16.18.3–16.18.4; it needs 16.19, so use 0.7 there.
+
 ## [0.5.3] - 2026-12-19
 
 - Support Fumadocs 17: `fumadocs-core` and `fumadocs-ui` peer ranges now accept `^16.17.0 || ^17.0.0`, so installing on 17 no longer reports unmet peer dependencies. Fumadocs 16.17+ keeps working unchanged.

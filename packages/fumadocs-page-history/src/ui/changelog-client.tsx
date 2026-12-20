@@ -100,7 +100,7 @@ export function GitChangelogClient({
       >
         {!hideChangelogHeader && (
           <Heading as="h2" id={headingId} className="fgc-heading">
-            <GitChangelogLabel section="history" label={labels?.history} />
+            <GitChangelogLabel section="history">{labels?.history}</GitChangelogLabel>
           </Heading>
         )}
         {!latest ? (

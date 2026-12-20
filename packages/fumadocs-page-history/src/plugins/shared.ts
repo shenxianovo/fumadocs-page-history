@@ -218,14 +218,11 @@ export function createFooter(options: GitChangelogOptions) {
             : {
                 type: 'mdxJsxTextElement',
                 name: labelName,
-                attributes: [
-                  { type: 'mdxJsxAttribute', name: 'section', value: section },
-                  // An expression: Sätteri escapes the TOC title of a string attribute twice.
-                  ...(labels?.[section] !== undefined
-                    ? [expressionAttribute('label', labels[section])]
-                    : []),
-                ],
-                children: [],
+                attributes: [{ type: 'mdxJsxAttribute', name: 'section', value: section }],
+                // Text, not an attribute: in TOC titles, Sätteri escapes string attributes twice,
+                // and `@fumadocs/satteri` before 0.8 drops elements with expression attributes.
+                children:
+                  labels?.[section] !== undefined ? [{ type: 'text', value: labels[section] }] : [],
               },
           // Legacy Fumadocs (< 16.20) strips `[toc]` in rehype-toc instead of reading data-fd-toc.
           ...(hasHeadingHooks ? [] : [{ type: 'text' as const, value: '[toc]' }]),
